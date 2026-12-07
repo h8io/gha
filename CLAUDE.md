@@ -98,3 +98,7 @@ endpoint is queried with a deliberately bogus id, so anything other than an auth
 the credentials were good enough to get that far.
 
 `floating-tags` checks itself out with `fetch-depth: 0` and force-pushes, since it rewrites existing tags.
+
+`mirror` pushes with `+` and `--prune`, so the target becomes an exact copy and anything else in it is lost.
+Since it runs inside the caller's job, it cannot serialise itself: a caller has to put the job under a
+`concurrency` group, or an older run finishing late force-pushes branches back to where they were.
