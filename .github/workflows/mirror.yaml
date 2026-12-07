@@ -1,0 +1,76 @@
+on:
+  workflow_call:
+    inputs:
+      timeout-minutes:
+        description: Maximum time (in minutes) before a job is canceled
+        type: number
+        default: 10
+      codeberg:
+        description: Mirror to Codeberg, authenticating with the CODEBERG_TOKEN secret
+        type: boolean
+        default: true
+      codeberg-org:
+        description: Codeberg user or organization; defaults to the owner of this repository
+        type: string
+        default: ""
+      codeberg-repo:
+        description: Codeberg repository name; defaults to the name of this repository
+        type: string
+        default: ""
+      gitlab:
+        description: Mirror to GitLab, authenticating with the GITLAB_TOKEN secret
+        type: boolean
+        default: false
+      gitlab-org:
+        description: GitLab user or group path; defaults to the owner of this repository
+        type: string
+        default: ""
+      gitlab-repo:
+        description: GitLab project name; defaults to the name of this repository
+        type: string
+        default: ""
+    secrets:
+      CODEBERG_TOKEN:
+        required: false
+      GITLAB_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+# Each host gets its own concurrency group, so that a slow host does not hold back the other. Within a group runs are
+# queued rather than cancelled: a push interrupted halfway would leave the mirror partly updated, and the run that waits
+# fetches the repository only when it starts, so it carries whatever arrived in the meantime. Without a group at all, an
+# older run finishing after a newer one would force-push the branches back.
+#
+# The action is pinned to the series that first ships it, and so resolves only once that release is tagged.
+jobs:
+  codeberg:
+    if: ${{ inputs.codeberg }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    concurrency:
+      group: ${{ github.repository }}~mirror~codeberg
+      cancel-in-progress: false
+    steps:
+      - uses: h8io/gha/actions/mirror@v7
+        with:
+          host: codeberg.org
+          token: ${{ secrets.CODEBERG_TOKEN }}
+          org: ${{ inputs.codeberg-org }}
+          repo: ${{ inputs.codeberg-repo }}
+
+  gitlab:
+    if: ${{ inputs.gitlab }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    concurrency:
+      group: ${{ github.repository }}~mirror~gitlab
+      cancel-in-progress: false
+    steps:
+      - uses: h8io/gha/actions/mirror@v7
+        with:
+          host: gitlab.com
+          token: ${{ secrets.GITLAB_TOKEN }}
+          org: ${{ inputs.gitlab-org }}
+          repo: ${{ inputs.gitlab-repo }}
