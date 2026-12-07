@@ -1,4 +1,16 @@
+name: Mirror
+
+# Besides being called by other repositories, this workflow mirrors h8io/gha itself. Pushes made with GITHUB_TOKEN
+# start no workflows, and that is how floating-tags moves vX and vX.Y; hence the workflow_run, without which the
+# floating tags on the mirror would lag a release behind.
 on:
+  push:
+    branches: ['**']
+    tags: ['**']
+  delete:
+  workflow_run:
+    workflows: [Floating tags]
+    types: [completed]
   workflow_call:
     inputs:
       timeout-minutes:
@@ -29,7 +41,8 @@ permissions:
 jobs:
   codeberg:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # Inputs exist only under workflow_call; on this repository's own events they are empty.
+    timeout-minutes: ${{ inputs.timeout-minutes || 10 }}
     concurrency:
       group: ${{ github.repository }}~mirror~codeberg
       cancel-in-progress: false
