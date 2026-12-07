@@ -1,0 +1,80 @@
+name: Mirror repository
+author: Eshu
+description: Mirror the branches and tags of the current repository to another Git host over HTTPS
+
+inputs:
+  host:
+    description: "Target host, without scheme: gitlab.com, codeberg.org or any self-hosted GitLab or Forgejo"
+    required: true
+  token:
+    description: "Access token with write access to the target repository"
+    required: true
+  username:
+    description: "Username sent along with the token; GitLab and Forgejo authenticate by the token alone"
+    required: false
+    default: oauth2
+  org:
+    description: "Target namespace (user, organization or GitLab group path); defaults to the owner of this repository"
+    required: false
+    default: ""
+  repo:
+    description: "Target repository name; defaults to the name of this repository"
+    required: false
+    default: ""
+  github-token:
+    description: "Token to read this repository with; only matters when it is private"
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    # A checkout made by actions/checkout cannot be mirrored as it is: it holds the branches as refs/remotes/origin/*,
+    # so `git push --mirror` would publish them under that name and prune every real branch on the target. The refs
+    # are therefore fetched afresh into a bare repository, under their own names.
+    #
+    # Only heads and tags are carried over, never `git clone --mirror`: that would also bring refs/pull/*, which
+    # Forgejo rejects as reserved and which mean nothing on the target anyway.
+    #
+    # The credentials reach git through a helper scoped to each host, reading them from the environment, so that they
+    # appear neither in a URL nor on a command line, and the GitHub token is never offered to the target or vice versa.
+    - shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        MIRROR_USERNAME: ${{ inputs.username }}
+        MIRROR_TOKEN: ${{ inputs.token }}
+        ORG: ${{ inputs.org }}
+        REPO: ${{ inputs.repo }}
+        SOURCE_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "$HOST" ] || [ -z "$MIRROR_TOKEN" ]; then
+          echo "Both host and token are required" >&2
+          exit 1
+        fi
+        HOST="${HOST#https://}"
+        HOST="${HOST%/}"
+        ORG="${ORG:-$GITHUB_REPOSITORY_OWNER}"
+        REPO="${REPO:-${GITHUB_REPOSITORY#*/}}"
+
+        SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+        TARGET="https://$HOST/$ORG/$REPO.git"
+        echo "Mirroring $SOURCE to $TARGET"
+
+        export MIRROR_USERNAME MIRROR_TOKEN SOURCE_TOKEN
+        # shellcheck disable=SC2016 # expanded by the shell git starts for the helper, not here
+        SOURCE_HELPER='!f() { echo username=x-access-token; echo "password=$SOURCE_TOKEN"; }; f'
+        # shellcheck disable=SC2016
+        TARGET_HELPER='!f() { echo "username=$MIRROR_USERNAME"; echo "password=$MIRROR_TOKEN"; }; f'
+
+        WORK="$(mktemp -d)"
+        trap 'rm -rf "$WORK"' EXIT
+        cd "$WORK"
+        git init -q --bare
+        git config credential.helper ''
+        git config "credential.$GITHUB_SERVER_URL.helper" "$SOURCE_HELPER"
+        git config "credential.https://$HOST.helper" "$TARGET_HELPER"
+
+        git fetch --no-tags --prune "$SOURCE" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+        git push --prune "$TARGET" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
