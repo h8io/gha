@@ -40,6 +40,10 @@ permissions:
 # The action is pinned to the series that first ships it, and so resolves only once that release is tagged.
 jobs:
   codeberg:
+    # Dependabot's pushes run without the repository's secrets, so there is no token to push with. Skipping loses
+    # nothing: every run mirrors all branches and tags, so the next push from anyone else carries Dependabot's along.
+    # github.actor, not triggering_actor: a re-run started by a person still runs without the secrets.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     # Inputs exist only under workflow_call; on this repository's own events they are empty.
     timeout-minutes: ${{ inputs.timeout-minutes || 10 }}
