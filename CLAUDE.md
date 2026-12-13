@@ -105,4 +105,5 @@ the credentials were good enough to get that far.
 `mirror` pushes with `+` and `--prune`, so the target becomes an exact copy and anything else in it is lost.
 Since it runs inside the caller's job, it cannot serialise itself: without a `concurrency` group, an older run
 finishing late force-pushes branches back to where they were. `mirror.yaml` provides that group, one per target host, so
-callers should use the workflow rather than the action directly.
+callers should use the workflow rather than the action directly. The workflow skips Dependabot's pushes, which run
+without the caller's secrets and so without a token; the next push from anyone else mirrors their branches along.
